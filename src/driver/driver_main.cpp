@@ -388,16 +388,20 @@ class Provider : public vr::IServerTrackedDeviceProvider {
         continue;
       }
       if (cls == vr::TrackedDeviceClass_HMD && g_hmd.load() < 0) {
-        // a Quest Pro, 3, 3S or a Steam Frame, whoever streams it: Link, Air Link, Virtual Desktop, ALVR, Steam Link,
+        // a Quest Pro, 3, 3S, Steam Frame or Galaxy XR, whoever streams it: Link, Air Link, Virtual Desktop, ALVR, Steam Link,
         // CreoleCast, ...
         std::string family;
-        for (const std::string &p : {model, GetStr(c, vr::Prop_RenderModelName_String), serial,
+        std::string render = GetStr(c, vr::Prop_RenderModelName_String);
+        for (const std::string &p : {model, render, serial,
                                      GetStr(c, vr::Prop_ManufacturerName_String)})
           if (family.empty()) family = QuestFamily(p);
         // Virtual Desktop goes through SteamVR's oculus driver like Link does, but times its poses its own way: the
         // actual driver name tells them apart ("oculus_virtualdesktop")
         std::string actual = GetStr(c, vr::Prop_ActualTrackingSystemName_String);
         if (!actual.empty()) sys = actual;
+        // Steam Link exposes the Galaxy XR as a generic HMD on some versions. Search for a Galaxy XR daemon.
+        bool generic_link = family.empty() && sys == "vrlink" && render == "generic_hmd" && serial == "GENERICHMD1";
+        if (generic_link) family = "Galaxy XR";
         // Virtual Desktop names every headset newer than the Quest Pro "Meta Quest 3", ALVR the one it emulates (a
         // Quest 2 unless set otherwise): neither name tells, so whichever headset answers is used (the one last used
         // with that streamer first). Virtual Desktop's "Meta Quest Pro" is one, though, and a Steam Frame or another
@@ -417,14 +421,16 @@ class Provider : public vr::IServerTrackedDeviceProvider {
           hmd_model_ = model.empty() ? "headset" : model;
           hmd_system_ = StreamerName(sys);
           g_sync->SetStreamer(sys);
-          Log(Fmt("HMD %u: %s via %s%s", i, hmd_model_.c_str(), hmd_system_.c_str(), !family.empty() || !any_hmd_ ? "" :
-                  " - not named a Quest Pro, 3, 3S or Steam Frame, used because anyHmd is set"));
+          const char *note = "";
+          if (generic_link && !any) note = " (looking for a Galaxy XR companion)";
+          else if (any_hmd_ && (family.empty() || generic_link)) note = " (anyHmd is set)";
+          Log(Fmt("HMD %u: %s via %s%s", i, hmd_model_.c_str(), hmd_system_.c_str(), note));
           continue;
         }
         std::lock_guard<std::mutex> g(hmd_m_);
         hmd_model_ = model.empty() ? "headset" : model;
         hmd_system_ = StreamerName(sys);
-        Log(Fmt("HMD %u: %s via %s isn't a Quest Pro, 3, 3S or Steam Frame: idle", i, hmd_model_.c_str(),
+        Log(Fmt("HMD %u: %s via %s isn't a Quest Pro, 3, 3S, Steam Frame or Galaxy XR: idle", i, hmd_model_.c_str(),
                 hmd_system_.c_str()));
       }
       g_kind[i] = kOther;
