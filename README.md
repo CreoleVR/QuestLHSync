@@ -123,7 +123,7 @@ Optional, in `steamvr.vrsettings` under `"driver_questlhsync"`:
 | `enable` | `true` | `false` turns QuestLHSync off |
 | `host` | `""` | The headset's IP address(es), comma-separated, for networks that drop broadcasts |
 | `headset` | `""` | A headset serial to prefer when several answer |
-| `anyHmd` | `false` | Use SteamVR's headset even when it isn't named a Quest Pro, 3, 3S or Steam Frame |
+| `anyHmd` | `false` | Use SteamVR's headset even when its model is unrecognized |
 | `record` | `false` | Record every session (same as the button) |
 | `gravity` | `true` | `false` turns levelling by the lighthouse devices' accelerometers off |
 | `steadyStations` | `true` | `false` lets SteamVR move base stations by each new measurement instead of their average |
@@ -134,6 +134,8 @@ With a wired headset (SteamVR's headset is a lighthouse one, or tracked by a dri
 
 - **"Looking for the headset":** the headset must be awake and on the same
   network. If your router drops broadcasts, set `host`.
+- If Steam Link exposes a generic HMD, QuestLHSync looks for a companion that
+  identifies itself as a Galaxy XR.
 - **"No camera frames":** the cameras only run while the headset tracks. Put it
   on. If it stays there, check `%LOCALAPPDATA%\QuestLHSync\questlhsync.log`:
   a `no camera buffers found` line means the headset part doesn't know this
