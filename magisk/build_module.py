@@ -11,6 +11,7 @@ import glob
 import hashlib
 import lzma
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -41,7 +42,9 @@ def clang():
         sdk = os.environ.get("ANDROID_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
         found = sorted(glob.glob(os.path.join(sdk, "ndk", "*")))
         ndk = found[-1] if found else ""
-    exe = os.path.join(ndk, "toolchains", "llvm", "prebuilt", "windows-x86_64", "bin", "clang.exe")
+    host = {"Windows": "windows-x86_64", "Linux": "linux-x86_64", "Darwin": "darwin-x86_64"}[platform.system()]
+    exe = os.path.join(ndk, "toolchains", "llvm", "prebuilt", host, "bin",
+                       "clang.exe" if platform.system() == "Windows" else "clang")
     if not os.path.exists(exe):
         sys.exit("Android NDK not found: set ANDROID_NDK_HOME")
     return exe

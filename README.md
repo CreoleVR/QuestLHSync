@@ -196,6 +196,17 @@ when it's in `out/`.
 its own side behind `src/headset/headset.h` (`magisk/src/quest.c`,
 `frame/src/frame.c`).
 
+### Verified builds
+
+Release files are built from the tagged source by the
+[Build workflow](.github/workflows/build.yml) on GitHub's public runners, with
+pinned toolchains, and published with SHA-256 checksums and signed provenance
+attestations. Pushing a `v<version>` tag (matching `QLHS_RELEASE` in
+`src/common/qlhs_status.h`) builds everything and drafts the release; nothing
+is built on a maintainer's machine. The packages are reproducible, so anyone
+can rebuild a tag and compare. How to check a download is in
+[docs/verifying.md](docs/verifying.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party code is listed in
