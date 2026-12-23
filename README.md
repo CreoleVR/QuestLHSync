@@ -1,3 +1,6 @@
+# Archived
+Please update to https://github.com/LHSync/LHSync  
+
 # QuestLHSync
 
 Lighthouse trackers, controllers and base stations aligned to a Quest's or a
