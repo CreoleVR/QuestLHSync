@@ -1,0 +1,153 @@
+name: Build
+
+# Builds every release file on GitHub's public runners, so releases don't depend on anyone's machine.
+# On a v* tag it packs out/release-<version>/, adds SHA256SUMS, attests build provenance for every file
+# (verifiable with `gh attestation verify`) and drafts the GitHub release. See docs/verifying.md.
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchains, so a rebuild of a tag gets the same compilers the release was built with.
+  NDK_VERSION: "27.2.12479018"
+  ZIG_VERSION: "0.17.1"
+  ZIG_SHA256: "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
+
+jobs:
+  windows:
+    name: SteamVR driver + installer (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build driver, dashboard app and installer
+        shell: cmd
+        run: build.bat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steamvr-win64
+          path: driver/questlhsync/bin/win64/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steamvr-installer
+          path: out/QuestLHSync-Installer.exe
+          if-no-files-found: error
+
+  headset:
+    name: Quest module + Steam Frame package (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pin the Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Install Zig (pinned, checksum-verified)
+        run: |
+          curl -fsSLO "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          echo "$ZIG_SHA256  zig-x86_64-linux-$ZIG_VERSION.tar.xz" | sha256sum -c
+          tar xJf "zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          echo "$PWD/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      - name: Build the Quest Magisk module
+        run: python3 magisk/build_module.py
+      - name: Build the Steam Frame package
+        run: python3 frame/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: headset-packages
+          path: |
+            out/QuestLHSync-quest-module-*.zip
+            out/QuestLHSync-frame-*.tar.gz
+          if-no-files-found: error
+
+  flatpak:
+    name: Steam Frame installer app (arm64 Linux)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install flatpak-builder and the GNOME SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Sdk//50 org.gnome.Platform//50
+      - name: Build the installer flatpak
+        run: python3 frame/installer/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frame-installer
+          path: out/QuestLHSync-frame-installer-*.flatpak
+          if-no-files-found: error
+
+  release:
+    name: Pack, attest and draft the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, headset, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # draft the release
+      id-token: write      # sign the provenance attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag matches the source version
+        run: |
+          ver="$(sed -n 's/#define QLHS_RELEASE "\([^"]*\)".*/\1/p' src/common/qlhs_status.h)"
+          if [ "$GITHUB_REF_NAME" != "v$ver" ]; then
+            echo "tag $GITHUB_REF_NAME doesn't match QLHS_RELEASE $ver in src/common/qlhs_status.h"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: steamvr-win64
+          path: driver/questlhsync/bin/win64/
+      - uses: actions/download-artifact@v8
+        with:
+          name: steamvr-installer
+          path: out/
+      - uses: actions/download-artifact@v8
+        with:
+          name: headset-packages
+          path: out/
+      - uses: actions/download-artifact@v8
+        with:
+          name: frame-installer
+          path: out/
+      - name: Freshen artifact timestamps
+        # release.py refuses builds older than their sources; downloaded artifacts don't keep their build-time mtimes.
+        run: find driver/questlhsync/bin out -type f -exec touch {} +
+      - name: Pack the release files
+        run: python3 release.py
+      - name: Write SHA256SUMS
+        run: cd out/release-*/ && sha256sum QuestLHSync-* > SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/release-*/*
+      - name: Draft the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          notes="$(cat <<EOF
+          <!-- release notes go here -->
+
+          ---
+          Every file above was built from this tag by the public [Build workflow](https://github.com/$GITHUB_REPOSITORY/actions/workflows/build.yml) and carries a signed provenance attestation. To check a download really is that build:
+
+          \`\`\`
+          gh attestation verify QuestLHSync-steamvr-installer.exe --repo $GITHUB_REPOSITORY
+          \`\`\`
+
+          See [docs/verifying.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/verifying.md) for checksum and rebuild verification.
+          EOF
+          )"
+          gh release create "$GITHUB_REF_NAME" out/release-*/* \
+            --draft --verify-tag --title "QuestLHSync $ver" --notes "$notes"

@@ -11,12 +11,12 @@ Each package carries LICENSE and THIRD_PARTY_NOTICES.md. Refuses when a build is
 never ships stale binaries.
 """
 import glob
+import gzip
 import io
 import os
 import shutil
 import sys
 import tarfile
-import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,16 @@ INSTALLER = os.path.join(HERE, "out", "QuestLHSync-Installer.exe")
 MODULE = os.path.join(HERE, "out", f"QuestLHSync-quest-module-{VERSION.lstrip('v')}.zip")
 FRAME = os.path.join(HERE, "out", f"QuestLHSync-frame-{VERSION}.tar.gz")
 NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
+STAMP = (2026, 10, 3, 0, 0, 0)  # fixed timestamp inside the packages, same as the headset builds use,
+MTIME = 1790985600              # so packing the same binaries twice gives byte-identical files
+
+
+def zip_add(z, name, path, mode=0o644):
+    info = zipfile.ZipInfo(name, date_time=STAMP)
+    info.external_attr = (0o100000 | mode) << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    with open(path, "rb") as f:
+        z.writestr(info, f.read())
 
 
 def newest(*dirs):
@@ -43,9 +53,9 @@ def steamvr_zip(out):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in ("driver.vrdrivermanifest", "resources/settings/default.vrsettings",
                     "bin/win64/driver_questlhsync.dll", "bin/win64/QuestLHSync.exe", "bin/win64/openvr_api.dll"):
-            z.write(os.path.join(DRIVER, rel), "questlhsync/" + rel)
+            zip_add(z, "questlhsync/" + rel, os.path.join(DRIVER, rel))
         for f in NOTICES:
-            z.write(os.path.join(HERE, f), f)
+            zip_add(z, f, os.path.join(HERE, f))
 
 
 def module_zip(out):
@@ -53,18 +63,21 @@ def module_zip(out):
         for info in src.infolist():  # as built: Magisk reads its META-INF and module.prop from it
             z.writestr(info, src.read(info))
         for f in NOTICES:
-            z.write(os.path.join(HERE, f), f)
+            zip_add(z, f, os.path.join(HERE, f))
 
 
 def frame_tar(out):
-    with tarfile.open(FRAME, "r:gz") as src, tarfile.open(out, "w:gz") as t:
+    # gzip via fileobj with a fixed mtime: a plain tarfile.open(out, "w:gz") stamps the gzip header with the
+    # current time and the output filename
+    with tarfile.open(FRAME, "r:gz") as src, open(out, "wb") as fh, \
+            gzip.GzipFile("", "wb", fileobj=fh, mtime=MTIME) as gz, tarfile.open(fileobj=gz, mode="w") as t:
         for m in src.getmembers():
             t.addfile(m, src.extractfile(m) if m.isfile() else None)
         for f in NOTICES:
-            with open(os.path.join(HERE, f), "rb") as fh:
-                data = fh.read()
+            with open(os.path.join(HERE, f), "rb") as nf:
+                data = nf.read()
             info = tarfile.TarInfo(f"QuestLHSync-frame/{f}")
-            info.size, info.mode, info.mtime = len(data), 0o644, int(time.time())
+            info.size, info.mode, info.mtime = len(data), 0o644, MTIME
             t.addfile(info, io.BytesIO(data))
 
 
