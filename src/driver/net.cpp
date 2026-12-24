@@ -70,12 +70,15 @@ std::string QuestFamily(const std::string &text) {
   if (has("questpro") || has("seacliff")) return "Quest Pro";
   if (has("quest3") || has("eureka") || has("panther")) return "Quest 3";
   if (has("steamframe") || has("deckard")) return "Steam Frame";
+  if (has("galaxyxr") || s == "xrvst2ue" || s == "xrvst2" || s == "smi610") return "Galaxy XR";
   return "";
 }
 
 // a headset of this model can be SteamVR's HMD (family "" or an unnamed model: can't tell, so yes)
 static bool Fits(const std::string &family, const std::string &model) {
   std::string f = QuestFamily(model);
+  // A generic Steam Link HMD needs an explicit Galaxy XR identification from the companion.
+  if (family == "Galaxy XR") return f == family;
   return family.empty() || f.empty() || f == family;
 }
 
